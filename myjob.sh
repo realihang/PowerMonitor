@@ -1,154 +1,187 @@
-# ~/.script/myjob.sh
-USER_NAME="<YOUR_USERNAME>"
+#!/usr/bin/env bash
+# Source this file for the myjob command. Keep helpers and state in a subshell.
+myjob() (
+    local target_user=${USER_NAME:-${USER:-}} filter_cmd='' filter_gpu=''
+    local watch_mode=0 show_all=0 user_set=0
+    local reset='' header='' gpu='' cpu='' muted='' idle='' warning=''
+    local IFS=$' \t\n'
+    shopt -u nocasematch
 
-myjob() {
-    local usr=${USER_NAME:-$USER}
-    local target_user="$usr"
-    local filter_cmd=""
-    local filter_gpu=""
-    local watch_mode=0
-    local pass_args="" 
-    local show_all=0 
-
-    while [[ $# -gt 0 ]]; do
-        case "$1" in
-            -w|--watch) watch_mode=1; shift ;; 
-            -c|--cmd) filter_cmd="$2"; pass_args="$pass_args -c $2"; shift 2 ;;
-            -i|--id) filter_gpu="$2"; pass_args="$pass_args -i $2"; shift 2 ;; 
-            -a|--all) show_all=1; pass_args="$pass_args -a"; shift ;;  
-            -*)       echo -e "\033[31mUnknown parameter: $1\033[0m"; return 1 ;;
-            *)        target_user="$1"; pass_args="$pass_args $1"; shift ;;
+    while (( $# )); do
+        case $1 in
+            -h|--help)
+                printf '%s\n' \
+                    'Usage: myjob [-w] [-a] [-c TEXT] [-i INDEX] [USER]' \
+                    '  -w, --watch     Refresh every second (Ctrl+C to stop)' \
+                    '  -a, --all       Include other users and idle GPUs' \
+                    '  -c, --cmd TEXT  Match literal text in the full command' \
+                    '  -i, --id INDEX  Restrict the GPU panel to one device'
+                return 0
+                ;;
+            -w|--watch) watch_mode=1 ;;
+            -a|--all) show_all=1 ;;
+            -c|--cmd)
+                case ${2-} in
+                    ''|-w|--watch|-a|--all|-c|--cmd|-i|--id|-h|--help)
+                        printf 'myjob: %s requires command text\n' "$1" >&2
+                        return 2
+                        ;;
+                esac
+                filter_cmd=$2
+                shift
+                ;;
+            -i|--id)
+                if [[ ! ${2-} =~ ^[0-9]+$ ]]; then
+                    printf 'myjob: %s requires a non-negative GPU index\n' "$1" >&2
+                    return 2
+                fi
+                filter_gpu=$2
+                shift
+                ;;
+            -*) printf 'myjob: unknown option %s\n' "$1" >&2; return 2 ;;
+            *)
+                if (( user_set )) || [[ -z $1 ]]; then
+                    printf 'myjob: expected one nonempty username\n' >&2
+                    return 2
+                fi
+                target_user=$1
+                user_set=1
+                ;;
         esac
+        shift
     done
-
-    if [ "$watch_mode" -eq 1 ]; then
-        watch -n 1 -c "bash -c 'source ~/.script/myjob.sh && myjob $pass_args'"
-        return 0
+    if [[ -z $target_user ]]; then
+        target_user=$(id -un) || return 1
     fi
 
-    local kill_pids="" 
-    local gpu_found_pids="" 
-    local gpu_task_count=0
-    local cpu_task_count=0
-    local FMT_HDR_GPU="%-8s %-8s %-5s %-8s %-12s %-8s %-10s %-8s %-43s\033[1;37;42m GPU Tasks \033[0m\n"
-    local FMT_HDR_CPU="%-8s %-8s %-4s %-4s %-9s %-9s %-3s %-6s %-6s %-8s %-43s\033[1;37;44m CPU Tasks \033[0m\n"
-    local FMT_ROW_GPU="\033[1;33m%-8s\033[0m %-8s \033[1;36m%-5s\033[0m %-8s %-12s %-8s %-10s %-8s %-54s\n"
-    local FMT_ERR_GPU="\033[0;31m%-8s %-8s %-5s %-8s %-12s %-8s %-10s %-8s %-54s\033[0m\n"
-    local FMT_DIM_GPU="\033[90m%-8s %-8s %-5s %-8s %-12s %-8s %-10s %-8s %-54s\033[0m\n" # 新增：暗灰色用于褪色显示其他用户
-    local FMT_IDLE_GPU="\033[30m%-8s %-8s \033[1;32m%-5s\033[0;30m %-8s %-12s %-8s %-10s %-8s %-54s\033[0m\n"
-    local FMT_ROW_CPU="\033[1;33m%-8s\033[0m %-8s %-4s %-4s %-9s %-9s %-3s \033[1;32m%-6s\033[0m %-6s %-8s %-54s\n"
-    local FMT_ERR_CPU="\033[0;31m%-8s %-8s %-4s %-4s %-9s %-9s %-3s %-6s %-6s %-8s %-54s\033[0m\n"
+    if [[ -t 1 && -z ${NO_COLOR-} ]]; then
+        reset=$'\033[0m'
+        header=$'\033[1;37;44m'
+        gpu=$'\033[1;33m'
+        cpu=$'\033[1;36m'
+        muted=$'\033[90m'
+        idle=$'\033[1;32m'
+        warning=$'\033[1;31m'
+    fi
 
-    local gpu_info=$(nvidia-smi --query-gpu=uuid,index,temperature.gpu,power.draw,utilization.gpu --format=csv,noheader 2>/dev/null | tr -d ' ')
-    local gpu_apps=$(nvidia-smi --query-compute-apps=gpu_uuid,pid,used_memory --format=csv,noheader 2>/dev/null | tr -d ' ')
+    _myjob_gpu_row() {
+        printf '%s%-7s %-12s %3s %6s %8s %6s %9s %10s  %s%s\n' \
+            "$@" "$reset"
+    }
 
-    echo -ne "\n\033[30;47m"
-    printf "$FMT_HDR_GPU" "PID" "USER" "GPU" "TEMP" "POWER" "UTIL" "GPU_MEM" "TIME+" "COMMAND"
+    _myjob_cpu_row() {
+        printf '%s%-7s %-12s %3s %3s %10s %9s %-5s %6s %5s %10s  %s%s\n' \
+            "$@" "$reset"
+    }
 
-    while IFS=',' read -r uuid g_idx g_temp_val g_pwr g_util; do
-        if [ -n "$filter_gpu" ] && [ "$g_idx" != "$filter_gpu" ]; then continue; fi
+    _myjob_frame() {
+        local devices='' apps='' gpu_status='' snapshot=''
+        local uuid index temp power util app_uuid pid vram
+        local owner priority nice vsz rss state pcpu pmem time cmd color
+        local row count=0 shown=0 busy pos flagged=''
+        local -a order=()
+        local -a scope=(-u "$target_user")
+        local -A owners=() times=() commands=() rows=() on_gpu=() alerts=()
 
-        local g_temp="${g_temp_val}C"
-        local has_process=0
-        
-        local target_procs=""
-        local other_procs=""
-
-        while IFS=',' read -r app_uuid pid mem; do
-            if [ "$app_uuid" == "$uuid" ]; then
-                has_process=1
-                p_owner=$(ps -o user= -p "$pid" 2>/dev/null | tr -d ' ')
-                p_cmd_full=$(ps -p "$pid" -o args= 2>/dev/null)
-                if [ -n "$filter_cmd" ] && [[ ! "$p_cmd_full" == *"$filter_cmd"* ]]; then continue; fi
-            
-                if [ "$p_owner" == "$target_user" ]; then
-                    target_procs="${target_procs}${pid}:${mem}:${p_owner}\n"
-                else
-                    other_procs="${other_procs}${pid}:${mem}:${p_owner}\n"
-                fi
-            fi
-        done <<< "$gpu_apps"
-
-        local procs_to_print=""
-
-        if [ -n "$target_procs" ]; then
-            procs_to_print="$target_procs"
-            if [ "$show_all" -eq 1 ] && [ -n "$other_procs" ]; then
-                procs_to_print="${target_procs}${other_procs}"
-            fi
-        elif [ "$show_all" -eq 1 ] && [ -n "$other_procs" ]; then
-            procs_to_print="$other_procs"
+        # Query once per frame. No arguments are ever re-parsed as shell code.
+        if ! devices=$(nvidia-smi \
+            --query-gpu=uuid,index,temperature.gpu,power.draw,utilization.gpu \
+            --format=csv,noheader,nounits 2>/dev/null) || [[ -z $devices ]]; then
+            gpu_status='GPU unavailable (no device or nvidia-smi unavailable)'
+        elif ! apps=$(nvidia-smi --query-compute-apps=gpu_uuid,pid,used_memory \
+            --format=csv,noheader,nounits 2>/dev/null); then
+            gpu_status='GPU process query unavailable'
         fi
 
-        if [ -n "$procs_to_print" ]; then
-            while IFS=':' read -r pid mem p_owner; do
-                [ -z "$pid" ] && continue
-                p_cmd_full=$(ps -p "$pid" -o args= 2>/dev/null)
-                gpu_found_pids="${gpu_found_pids}${pid}\n"
-                p_cmd=$(echo "$p_cmd_full" | cut -c 1-51)
-                read -r p_user p_time <<< $(ps -p "$pid" -o user=,time= 2>/dev/null)
-                
-                if [ "$p_owner" == "$target_user" ]; then
-                    if [ -n "$g_temp_val" ] && [ "$g_temp_val" -ge 80 ] 2>/dev/null; then
-                        printf "$FMT_ERR_GPU" "$pid" "$p_user" "$g_idx" "$g_temp" "$g_pwr" "$g_util" "$mem" "$p_time" "$p_cmd..."
-                        [ "$p_user" == "$usr" ] && kill_pids="$kill_pids $pid"
-                    else
-                        printf "$FMT_ROW_GPU" "$pid" "$p_user" "$g_idx" "$g_temp" "$g_pwr" "$g_util" "$mem" "$p_time" "$p_cmd..."
+        # Use a single sorted process snapshot for both panels.
+        if (( show_all )); then scope=(-e); fi
+        if ! snapshot=$(LC_NUMERIC=C ps "${scope[@]}" -ww --sort=-pcpu --no-headers \
+            -o pid,user:64,pri,ni,vsz,rss,stat,pcpu,pmem,time,args); then
+            printf 'myjob: cannot read process information\n' >&2
+            return 1
+        fi
+        while read -r pid owner priority nice vsz rss state pcpu pmem time cmd; do
+            [[ $pid =~ ^[1-9][0-9]*$ ]] || continue
+            (( show_all )) || [[ $owner == "$target_user" ]] || continue
+            [[ $cmd == *"$filter_cmd"* ]] || continue
+            # Filter the full command first, then shorten only the displayed copy.
+            cmd=${cmd//[[:cntrl:]]/?}
+            if (( ${#cmd} > 54 )); then cmd=${cmd:0:51}...; fi
+            order[count++]=$pid
+            owners[$pid]=$owner
+            commands[$pid]=$cmd
+            times[$pid]=$time
+            printf -v row '%s\t%s\t%s\t%s\t%s\t%s\t%s' \
+                "$priority" "$nice" "$vsz" "$rss" "$state" "$pcpu" "$pmem"
+            rows[$pid]=$row
+        done <<< "$snapshot"
+
+        printf '%sGPU Tasks%s\n' "$header" "$reset"
+        _myjob_gpu_row '' PID USER GPU TEMP/C POWER/W UTIL% VRAM/MiB CPU-TIME COMMAND
+        if [[ $gpu_status ]]; then
+            printf '%s\n' "$gpu_status"
+        else
+            devices=${devices//[[:blank:]]/}
+            apps=${apps//[[:blank:]]/}
+            while IFS=, read -r uuid index temp power util; do
+                [[ $uuid && $index =~ ^[0-9]+$ ]] || continue
+                [[ -z $filter_gpu || $filter_gpu == "$index" ]] || continue
+                busy=0
+                while IFS=, read -r app_uuid pid vram; do
+                    [[ $uuid == "$app_uuid" ]] || continue
+                    busy=1
+                    [[ $pid =~ ^[1-9][0-9]*$ && ${owners[$pid]+found} ]] || continue
+                    color=$gpu
+                    [[ ${owners[$pid]} == "$target_user" ]] || color=$muted
+                    if [[ $temp =~ ^[0-9]+$ ]] && (( 10#$temp >= 80 )); then
+                        color=$warning
+                        alerts[$pid]=1
                     fi
-                else
-                    printf "$FMT_DIM_GPU" "$pid" "$p_user" "$g_idx" "$g_temp" "$g_pwr" "$g_util" "$mem" "$p_time" "$p_cmd..."
+                    _myjob_gpu_row "$color" "$pid" "${owners[$pid]}" "$index" \
+                        "$temp" "$power" "$util" "$vram" "${times[$pid]}" "${commands[$pid]}"
+                    on_gpu[$pid]=1
+                    shown=1
+                done <<< "$apps"
+                if (( show_all && ! busy )) && [[ -z $filter_cmd ]]; then
+                    _myjob_gpu_row "$idle" - - "$index" "$temp" "$power" "$util" 0 - '[IDLE]'
+                    shown=1
                 fi
-                gpu_task_count=$((gpu_task_count + 1))
-            done <<< "$(echo -e "$procs_to_print")"
+            done <<< "$devices"
+            (( shown )) || printf 'No matching GPU tasks\n'
         fi
 
-        if [ "$has_process" -eq 0 ] && [ "$show_all" -eq 1 ]; then
-            printf "$FMT_IDLE_GPU" "-" "None" "$g_idx" "$g_temp" "$g_pwr" "$g_util" "0MiB" "-" "[IDLE]"
-            gpu_task_count=$((gpu_task_count + 1))
-        fi
-    done <<< "$gpu_info"
-
-    [ "$gpu_task_count" -eq 0 ] && printf "\n\033[1m%50s\033[0m\n" "None"
-
-    echo -ne "\n\033[30;47m"
-    printf "$FMT_HDR_CPU" "PID" "USER" "PR" "NI" "VIRT" "RES" "S" "%CPU" "%MEM" "TIME+" "COMMAND"
-    
-    local ps_opts="-u $target_user"
-    [ "$show_all" -eq 1 ] && ps_opts="-e"
-    
-    local top_15_pids=""
-    if [ -n "$filter_cmd" ]; then
-        top_15_pids=$(ps $ps_opts --sort=-%cpu --no-headers -o pid,args 2>/dev/null | grep "$filter_cmd" | head -n 15 | awk '{print $1}')
-    else
-        top_15_pids=$(ps $ps_opts --sort=-%cpu --no-headers -o pid 2>/dev/null | head -n 15 | awk '{print $1}')
-    fi
-    
-    local query_pids=$(echo -e "${gpu_found_pids}\n${top_15_pids}" | grep -oE '[0-9]+' | sort -u | tr '\n' ',' | sed 's/,$//')
-    
-    if [ -n "$query_pids" ]; then
-        while read -r p_pid p_user p_pr p_ni p_vsz p_rss p_s p_cpu p_mem p_time p_cmd_full; do
-            p_cmd=$(echo "$p_cmd_full" | cut -c 1-51)
-            is_abnormal=0
-            [[ "$p_s" == *"Z"* ]] && is_abnormal=1
-            p_cpu_int=${p_cpu%.*}
-            [ -n "$p_cpu_int" ] && [ "$p_cpu_int" -ge 2000 ] 2>/dev/null && is_abnormal=1
-
-            if [ "$is_abnormal" -eq 1 ]; then
-                printf "$FMT_ERR_CPU" "$p_pid" "$p_user" "$p_pr" "$p_ni" "$p_vsz" "$p_rss" "$p_s" "$p_cpu" "$p_mem" "$p_time" "$p_cmd..."
-                [ "$p_user" == "$usr" ] && kill_pids="$kill_pids $p_pid"
-            else
-                printf "$FMT_ROW_CPU" "$p_pid" "$p_user" "$p_pr" "$p_ni" "$p_vsz" "$p_rss" "$p_s" "$p_cpu" "$p_mem" "$p_time" "$p_cmd..."
+        printf '\n%sCPU Tasks%s\n' "$header" "$reset"
+        _myjob_cpu_row '' PID USER PR NI VIRT/KiB RES/KiB STAT %CPU %MEM CPU-TIME COMMAND
+        for (( pos=0; pos<count; pos++ )); do
+            pid=${order[pos]}
+            (( pos < 15 )) || [[ ${on_gpu[$pid]+found} ]] || continue
+            read -r priority nice vsz rss state pcpu pmem <<< "${rows[$pid]}"
+            color=$cpu
+            [[ ${owners[$pid]} == "$target_user" ]] || color=$muted
+            if [[ $state == Z* ]] || {
+                [[ $pcpu =~ ^[0-9]+([.][0-9]+)?$ ]] && (( 10#${pcpu%%.*} >= 2000 ))
+            }; then
+                color=$warning
+                alerts[$pid]=1
             fi
-            cpu_task_count=$((cpu_task_count + 1))
-        done < <(ps -p "$query_pids" --sort=-%cpu --no-headers -o pid,user,pri,ni,vsz,rss,stat,pcpu,pmem,time,args 2>/dev/null)
-    fi
+            _myjob_cpu_row "$color" "$pid" "${owners[$pid]}" "$priority" "$nice" "$vsz" \
+                "$rss" "$state" "$pcpu" "$pmem" "${times[$pid]}" "${commands[$pid]}"
+            if [[ ${alerts[$pid]+found} ]]; then flagged+=" $pid"; fi
+        done
+        (( count )) || printf 'No matching CPU tasks\n'
+        if [[ $flagged ]]; then
+            printf '\n%sReview flagged PIDs:%s%s\n' "$warning" "$flagged" "$reset"
+        fi
+    }
 
-    [ "$cpu_task_count" -eq 0 ] && printf "\033[1m%66s\033[0m\n" "None"
+    while :; do
+        if (( watch_mode )) && [[ -t 1 ]]; then printf '\033[H\033[2J'; fi
+        _myjob_frame || return 1
+        (( watch_mode )) || break
+        sleep 1 || return 1
+    done
+)
 
-    if [ -n "$kill_pids" ]; then
-        clean_pids=$(echo "$kill_pids" | tr ' ' '\n' | sort -u | tr '\n' ' ' | sed 's/^ *//;s/ *$//')
-        echo -e "\n\033[1;37;41m Warning: Detected abnormal processes! \033[0m"
-        echo -e "If you need to force clean, please copy and execute the following command:"
-        echo -e "\033[1;33mkill -9 $clean_pids\033[0m\n"
-    fi
-}
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+    myjob "$@"
+fi
