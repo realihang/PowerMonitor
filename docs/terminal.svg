@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1220 548" width="1220" height="548" role="img" aria-labelledby="title desc">
+  <title id="title">PowerMonitor · myjob -a</title>
+  <desc id="desc">Example with two active GPUs and one idle GPU. GPU 1 is at 82 °C. PID 6821 is flagged for review in the process list.</desc>
+  <rect width="1220" height="548" rx="20" fill="#0c1524"/>
+  <path d="M0 54H1220" stroke="#2b3c53"/>
+  <circle cx="32" cy="27" r="6" fill="#fd827d"/>
+  <circle cx="54" cy="27" r="6" fill="#f5bd58"/>
+  <circle cx="76" cy="27" r="6" fill="#57dba9"/>
+  <g font-family="ui-monospace, 'DejaVu Sans Mono', Consolas, monospace" font-size="17">
+    <text x="610" y="33" fill="#adbed8" text-anchor="middle">PowerMonitor  /  sample session</text>
+    <text x="30" y="94" font-size="21" font-weight="bold" fill="#eef4ff"><tspan fill="#57dba9">$ </tspan>myjob -a</text>
+    <rect x="24" y="211" width="1172" height="30" rx="5" fill="#3f2330"/>
+    <rect x="24" y="481" width="1172" height="42" rx="7" fill="#3f2330"/>
+    <g xml:space="preserve">
+      <text x="30" y="137" fill="#81c6ff" font-weight="bold" textLength="94.5" lengthAdjust="spacingAndGlyphs">GPU Tasks</text>
+      <text x="30" y="171" fill="#dae5f6" textLength="808.5" lengthAdjust="spacingAndGlyphs">PID     USER         GPU TEMP/C  POWER/W  UTIL%  VRAM/MiB   CPU-TIME  COMMAND</text>
+      <text x="30" y="200" fill="#ffda85" textLength="1018.5" lengthAdjust="spacingAndGlyphs">3142    alice          0     67   183.25     86      6144   01:18:22  python train.py --epochs 40</text>
+      <text x="30" y="232" fill="#ff9890" textLength="1008" lengthAdjust="spacingAndGlyphs">6821    bob            1     82   247.80     98     12288   00:41:09  python eval.py --set night</text>
+      <text x="30" y="263" fill="#63e4bb" textLength="798" lengthAdjust="spacingAndGlyphs">-       -              2     36    15.80      0         0          -  [IDLE]</text>
+      <text x="30" y="309" fill="#81c6ff" font-weight="bold" textLength="94.5" lengthAdjust="spacingAndGlyphs">CPU Tasks</text>
+      <text x="30" y="343" fill="#dae5f6" textLength="924" lengthAdjust="spacingAndGlyphs">PID     USER          PR  NI   VIRT/KiB   RES/KiB STAT    %CPU  %MEM   CPU-TIME  COMMAND</text>
+      <text x="30" y="372" fill="#6cd9ed" textLength="1134" lengthAdjust="spacingAndGlyphs">3142    alice         19   0    8849200   3214000 Rl     320.5   4.8   01:18:22  python train.py --epochs 40</text>
+      <text x="30" y="403" fill="#9baec9" textLength="1123.5" lengthAdjust="spacingAndGlyphs">6821    bob           19   0    5184200   2048000 Sl     125.2   3.1   00:41:09  python eval.py --set night</text>
+      <text x="30" y="434" fill="#6cd9ed" textLength="997.5" lengthAdjust="spacingAndGlyphs">7180    alice         19   0     302400     68400 S        2.8   0.1   00:00:08  python plot.py</text>
+      <text x="30" y="465" fill="#9baec9" textLength="892.5" lengthAdjust="spacingAndGlyphs">7410    demo          19   0     102400     51200 S        0.2   0.1   00:00:04  bash</text>
+      <text x="36" y="508" fill="#ff9890" font-weight="bold" textLength="262.5" lengthAdjust="spacingAndGlyphs">Review flagged PIDs: 6821</text>
+    </g>
+  </g>
+</svg>

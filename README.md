@@ -1,205 +1,145 @@
-<div align="center">
-
 # PowerMonitor
-
-**A Bash GPU & CPU job monitor for Linux servers — color-coded, filterable, with watch mode**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Shell](https://img.shields.io/badge/Shell-Bash-green.svg)](https://www.gnu.org/software/bash/)
-[![Platform](https://img.shields.io/badge/Platform-Linux-blue.svg)](https://github.com/LiHang-CV/PowerMonitor)
+[![Platform](https://img.shields.io/badge/Platform-Linux-blue.svg)](https://github.com/realihang/PowerMonitor)
 
-</div>
+**One terminal, two views of your Linux jobs.** See which GPU a process uses, how much memory it holds and where it ranks by CPU usage.
 
----
+**一屏查看 Linux 服务器上的 GPU 和 CPU 任务。** 用进程编号（PID）对照两个面板，查找占用显存的任务及其 CPU、内存使用情况。
 
-<p align="center">
-  <a href="#english">English</a> &nbsp;|&nbsp;
-  <a href="#中文">中文</a> &nbsp;|&nbsp;
-  <a href="#changelog">Changelog</a>
-</p>
+[English](#english) · [中文](#中文) · [Offline tests / 离线测试](#tests) · [Changelog](#changelog)
 
----
+![Sample output showing two active GPUs, an idle GPU and the CPU process list / 两张显卡运行任务，一张空闲，下方为 CPU 进程](docs/terminal.svg)
 
-<a id="english"></a>
+> **Simulated data · 模拟数据**
+>
+> PID `6821` is on GPU 1 at 82 °C. GPU 2 has no compute jobs.
+>
+> PID `6821` 所在的 1 号卡温度为 82 °C。2 号卡没有计算任务。
+
+<details>
+<summary>Plain text from the demo / 查看演示命令的纯文本输出</summary>
+
+```text
+GPU Tasks
+PID     USER         GPU TEMP/C  POWER/W  UTIL%  VRAM/MiB   CPU-TIME  COMMAND
+3142    alice          0     67   183.25     86      6144   01:18:22  python train.py --epochs 40
+6821    bob            1     82   247.80     98     12288   00:41:09  python eval.py --set night
+-       -              2     36    15.80      0         0          -  [IDLE]
+
+CPU Tasks
+PID     USER          PR  NI   VIRT/KiB   RES/KiB STAT    %CPU  %MEM   CPU-TIME  COMMAND
+3142    alice         19   0    8849200   3214000 Rl     320.5   4.8   01:18:22  python train.py --epochs 40
+6821    bob           19   0    5184200   2048000 Sl     125.2   3.1   00:41:09  python eval.py --set night
+7180    alice         19   0     302400     68400 S        2.8   0.1   00:00:08  python plot.py
+7410    demo          19   0     102400     51200 S        0.2   0.1   00:00:04  bash
+
+Review flagged PIDs: 6821
+```
+
+</details>
 
 ## English
 
-### What is myjob?
+### Quick start
 
-`myjob` is a single Bash function that renders a color-coded, two-panel dashboard of your running jobs on a Linux GPU server:
-
-- **Top panel** — GPU processes from `nvidia-smi`, showing GPU index, temperature, power, utilisation, VRAM usage, and command
-- **Bottom panel** — CPU processes from `ps`, ranked by CPU%, showing virtual/resident memory, state, and command
-
-It is designed for researchers who share a multi-GPU server and want to know at a glance what is running and who owns it.
-
-### Features
-
-- Color-coded rows: your jobs in **yellow/cyan**, other users' jobs dimmed, abnormal processes in **red**
-- Abnormal detection: GPU temperature ≥ 80 °C, zombie processes (`Z` state), CPU usage ≥ 2000%
-- Watch mode (`-w`) for auto-refresh every second
-- Filter by command name (`-c`), GPU index (`-i`), or show all users (`-a`)
-- Clipboard-friendly kill command printed for any flagged abnormal processes
-
-### Requirements
-
-- Bash ≥ 4.0
-- `nvidia-smi` (NVIDIA driver)
-- `ps`, `ss` (standard Linux utilities)
-
-### Installation
-
-1. **Clone or download the script**
-
-   ```bash
-   git clone https://github.com/LiHang-CV/PowerMonitor.git
-   ```
-
-2. **Place it on your server**
-
-   ```bash
-   mkdir -p ~/.script
-   cp myjob/myjob.sh ~/.script/myjob.sh
-   ```
-
-3. **Set your username** — edit the top of `~/.script/myjob.sh`:
-
-   ```bash
-   USER_NAME="your_username_here"
-   ```
-
-4. **Source it in `~/.bashrc`**
-
-   ```bash
-   echo 'source ~/.script/myjob.sh' >> ~/.bashrc
-   source ~/.bashrc
-   ```
-
-### Usage
+Use Bash 4+ and Linux `ps` from procps-ng. The GPU panel uses `nvidia-smi` from the NVIDIA driver. The CPU panel still works on machines without it.
 
 ```bash
-myjob                   # Show your GPU + CPU tasks
-myjob -w                # Watch mode (refresh every 1 s)
-myjob -a                # Show all users' tasks
-myjob -c python         # Filter by command name
-myjob -i 0              # Filter by GPU index
-myjob <username>        # Show a specific user's tasks
-myjob -w -a -c python   # Combine flags freely
+git clone https://github.com/realihang/PowerMonitor.git
+cd PowerMonitor
+bash tests/test_myjob.sh --demo   # Simulated processes only
+source ./myjob.sh
+myjob                            # Your live jobs
 ```
 
-| Flag | Long form | Description |
-|------|-----------|-------------|
-| `-w` | `--watch` | Auto-refresh every second |
-| `-a` | `--all` | Show all users (default: your user only) |
-| `-c <cmd>` | `--cmd <cmd>` | Filter by command substring |
-| `-i <idx>` | `--id <idx>` | Filter by GPU index |
-| `<user>` | — | Show a specific user's tasks |
+For a single run, use `bash myjob.sh`. To keep `myjob` available in new Bash sessions, copy [myjob.sh](myjob.sh) to `~/.script/myjob.sh` and add `source ~/.script/myjob.sh` to `~/.bashrc` once. No username edit is required. A nonempty `USER_NAME` overrides `USER`, and a username on the command line takes precedence.
 
-### Configuration
+| Command | Result |
+| --- | --- |
+| `myjob -w` | Refresh after a one-second pause. Stop with Ctrl+C. |
+| `myjob -a` | Include other users and idle GPUs. |
+| `myjob -c 'train.py --epochs'` | Find this exact, case-sensitive substring in the full command, before shortening it for display. |
+| `myjob -i 0` | Restrict the GPU panel to device 0. The CPU ranking stays independent. |
+| `myjob alice` | Show Alice's tasks. With `-a`, highlight Alice's rows. |
+| `myjob --watch --all --id 1 --cmd python` | Combine filters. Use `myjob --help` for all options. |
 
-Edit the top of `myjob.sh`:
+### Reading the panels
 
-```bash
-USER_NAME="your_username"   # Username to monitor by default
-```
-
----
-
-<a id="中文"></a>
+- The CPU panel lists the 15 highest-CPU matches and any additional GPU processes shown above. A job using two GPUs appears once in the CPU panel. `CPU-TIME` is cumulative processor time.
+- Yellow and cyan highlight the selected user's jobs. Gray indicates other users. Green `[IDLE]` means no reported compute processes. A failed GPU query displays an availability message instead.
+- Red indicates GPU temperature ≥ 80 °C, CPU usage ≥ 2000%, or a zombie process (`Z`). Check the listed PIDs and the device before taking action. PowerMonitor only displays information.
+- Redirected output is plain text. Use `NO_COLOR=1 myjob` to disable color in a terminal. Review command arguments for private data before sharing a screenshot.
 
 ## 中文
 
-### 这是什么？
+### 快速上手
 
-`myjob` 是一个单 Bash 函数，在 Linux GPU 服务器上渲染一个双面板彩色任务面板：
-
-- **上面板** — 来自 `nvidia-smi` 的 GPU 进程，显示 GPU 编号、温度、功耗、利用率、显存用量及命令
-- **下面板** — 来自 `ps` 的 CPU 进程，按 CPU% 排序，显示虚拟/常驻内存、状态及命令
-
-专为多人共享 GPU 服务器的研究人员设计，一眼看清正在运行什么、谁在跑。
-
-### 功能特性
-
-- 彩色行：你的任务用**黄色/青色**高亮，其他用户任务置灰，异常进程用**红色**标出
-- 异常检测：GPU 温度 ≥ 80 °C、僵尸进程（`Z` 状态）、CPU 占用 ≥ 2000%
-- Watch 模式（`-w`）每秒自动刷新
-- 按命令名（`-c`）、GPU 编号（`-i`）过滤，或显示所有用户（`-a`）
-- 对于检测到的异常进程，自动打印可直接复制执行的 `kill -9` 命令
-
-### 环境要求
-
-- Bash ≥ 4.0
-- `nvidia-smi`（NVIDIA 驱动）
-- `ps`、`ss`（Linux 标准工具）
-
-### 安装步骤
-
-1. **克隆或下载脚本**
-
-   ```bash
-   git clone https://github.com/LiHang-CV/PowerMonitor.git
-   ```
-
-2. **上传到服务器**
-
-   ```bash
-   mkdir -p ~/.script
-   cp myjob/myjob.sh ~/.script/myjob.sh
-   ```
-
-3. **设置你的用户名** — 编辑 `~/.script/myjob.sh` 顶部：
-
-   ```bash
-   USER_NAME="your_username_here"
-   ```
-
-4. **在 `~/.bashrc` 中 source**
-
-   ```bash
-   echo 'source ~/.script/myjob.sh' >> ~/.bashrc
-   source ~/.bashrc
-   ```
-
-### 使用方法
+需要 Bash 4 及以上版本，以及 Linux 的 `ps`（procps-ng）。GPU 面板读取 NVIDIA 驱动附带的 `nvidia-smi`。没有 NVIDIA 显卡时仍能查看 CPU 任务。
 
 ```bash
-myjob                   # 查看你的 GPU + CPU 任务
-myjob -w                # Watch 模式（每秒刷新）
-myjob -a                # 显示所有用户的任务
-myjob -c python         # 按命令名过滤
-myjob -i 0              # 按 GPU 编号过滤
-myjob <username>        # 查看指定用户的任务
-myjob -w -a -c python   # 自由组合参数
+git clone https://github.com/realihang/PowerMonitor.git
+cd PowerMonitor
+bash tests/test_myjob.sh --demo   # 先用模拟数据看效果
+source ./myjob.sh
+myjob                            # 查看自己的实际任务
 ```
 
-| 参数 | 完整形式 | 说明 |
-|------|----------|------|
-| `-w` | `--watch` | 每秒自动刷新 |
-| `-a` | `--all` | 显示所有用户（默认仅显示当前用户）|
-| `-c <cmd>` | `--cmd <cmd>` | 按命令名子串过滤 |
-| `-i <idx>` | `--id <idx>` | 按 GPU 编号过滤 |
-| `<user>` | — | 查看指定用户的任务 |
+只查看一次可直接运行 `bash myjob.sh`。若希望新终端也能使用 `myjob`，把 [myjob.sh](myjob.sh) 复制到 `~/.script/myjob.sh`，在 `~/.bashrc` 中添加一行 `source ~/.script/myjob.sh`。脚本默认读取 `USER`，已有的非空 `USER_NAME` 优先，命令行指定的用户名优先级最高。
 
-### 配置
+| 参数 | 示例 | 效果 |
+| --- | --- | --- |
+| `-w` / `--watch` | `myjob -w` | 每轮显示后等待一秒再刷新，用 Ctrl+C 退出 |
+| `-a` / `--all` | `myjob -a` | 同时显示其他用户的任务和空闲显卡 |
+| `-c` / `--cmd` | `myjob -c 'train.py --epochs'` | 在完整命令中按字面匹配，区分大小写。用引号保留空格 |
+| `-i` / `--id` | `myjob -i 0` | 只看 0 号卡，CPU 排名仍独立计算 |
+| 用户名 | `myjob alice` | 只查看 alice 的任务。配合 `-a` 时突出显示 alice |
+| `-h` / `--help` | `myjob --help` | 显示帮助 |
 
-编辑 `myjob.sh` 顶部：
+组合示例 `myjob -w -a -i 1 -c python` 会持续刷新，GPU 面板只显示 1 号卡上命令含 `python` 的任务，CPU 面板显示所有用户的匹配任务。
+
+### 怎么看面板
+
+- CPU 面板按使用率列出前 15 个匹配进程，并补上 GPU 面板中未进前 15 的进程。同一进程使用多张卡时，CPU 面板只显示一次。`CPU-TIME` 表示累计 CPU 时间。
+- 黄色与青色表示选定用户的任务，灰色表示其他用户的任务。绿色 `[IDLE]` 表示显卡没有报告计算进程。查询失败会单独提示。使用命令过滤时会隐藏空闲卡。
+- GPU 温度达到 80 °C、CPU 使用率达到 2000% 或出现僵尸进程（`Z`）时，相关行会标红。底部列出的 PID 供人工核查。脚本只读，不会终止进程。
+- 重定向输出时自动关闭颜色，终端中可用 `NO_COLOR=1 myjob` 关闭颜色。分享截图前请检查命令参数中是否含有隐私信息。
+
+### How a refresh works · 刷新流程
+
+```mermaid
+flowchart LR
+    P["ps · 进程快照"] --> F["Filter by user and command<br/>筛选用户和命令"]
+    F --> G["GPU tasks · 显卡任务"]
+    N["nvidia-smi · 设备与进程"] -->|PID| G
+    F --> C["CPU top 15 · CPU 排名前 15"]
+    G --> D["CPU panel · 去重合并"]
+    C --> D
+```
+
+<a id="tests"></a>
+
+## Offline tests · 离线测试
+
+The test script supplies sample outputs for `ps` and `nvidia-smi` and replaces `sleep` to exercise two refreshes. No GPU is required. Run these commands from the repository root.
+
+测试用固定样本替代真实进程和显卡查询，并模拟两次刷新。无需 GPU，在仓库根目录运行即可。
 
 ```bash
-USER_NAME="your_username"   # 默认监控的用户名
+bash tests/test_myjob.sh --demo
+bash tests/test_myjob.sh
+shellcheck -x myjob.sh tests/test_myjob.sh  # Optional / 可选
 ```
-
----
-
-<a id="changelog"></a>
 
 ## Changelog
 
+### Unreleased
+
+- Reuse one process snapshot per refresh, handle missing GPUs and validate options.
+- Preserve literal filters in watch mode and show flagged PIDs for review.
+- Add a hardware-free demo and regression checks.
+
 ### v1.0.0 — 2026-03-27
 
-- Initial public release
-- Dual-panel dashboard: GPU tasks (nvidia-smi) + CPU tasks (ps)
-- Color-coded rows with user-based highlighting and anomaly detection
-- Watch mode (`-w`) for 1-second auto-refresh
-- Filtering by command (`-c`), GPU index (`-i`), and show-all (`-a`)
-- Abnormal process detection: GPU temp ≥ 80 °C, zombie state, CPU ≥ 2000%
-- Auto-printed `kill -9` command for flagged processes
+- Initial release with GPU and CPU panels, watch mode, filtering and alerts.
